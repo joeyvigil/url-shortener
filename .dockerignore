@@ -1,0 +1,10 @@
+# Keep the build context small and never bake secrets or local junk into images.
+node_modules
+dist
+coverage
+.env
+.git
+docs
+loadtest
+test
+*.log

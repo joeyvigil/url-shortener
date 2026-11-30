@@ -1,0 +1,25 @@
+# Local load balancer in front of the web replicas (later: the OCI load balancer).
+{
+	# No TLS locally; this only listens on plain HTTP.
+	auto_https off
+}
+
+:80 {
+	reverse_proxy {
+		# Discover replicas via Docker's DNS: the name "web" resolves to one A record
+		# per running replica. Re-resolved every 5s, so `--scale web=5` just works.
+		dynamic a {
+			name web
+			port 3000
+			refresh 5s
+		}
+		lb_policy round_robin
+
+		# Passive health checks: if a replica fails to connect (e.g. it's restarting),
+		# mark it down for 10s and retry the request on another replica instead of
+		# returning an error to the user.
+		fail_duration 10s
+		lb_try_duration 3s
+		lb_try_interval 100ms
+	}
+}

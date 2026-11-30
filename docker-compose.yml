@@ -1,7 +1,65 @@
-# Local stack. Milestone 2: just the data stores; app services come in milestone 4.
+# Full local stack: Caddy → 3 web replicas → Postgres + Valkey.
+# (worker and scheduler roles arrive in milestone 5.)
 name: url-shortener
 
+# Settings shared by every app container (YAML anchor, merged in below).
+x-app: &app
+  build: .
+  image: url-shortener:local
+  environment:
+    NODE_ENV: production
+    LOG_LEVEL: info
+    PORT: "3000"
+    BASE_URL: http://localhost:${HTTP_PORT:-8090}
+    # "postgres" / "valkey" are Compose service names, resolved by Docker DNS.
+    DATABASE_URL: postgres://shortener:shortener@postgres:5432/shortener
+    # 3 web replicas × 10 = 30 connections, well under Postgres's default of 100.
+    DB_POOL_MAX: "10"
+    VALKEY_URL: redis://valkey:6379
+  restart: unless-stopped
+
 services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      # 8080 is taken on this machine; override with HTTP_PORT=xxxx.
+      - "127.0.0.1:${HTTP_PORT:-8090}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    <<: *app
+    command: ["dist/main.js", "--role=web"]
+    deploy:
+      replicas: 3
+    # No published ports: only reachable through Caddy, like in production.
+    healthcheck:
+      # busybox wget ships with Alpine, so no curl needed in the image.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+
+  # One-off job: apply migrations, then exit. App services wait for it to succeed,
+  # so the schema is always in place before any code that needs it starts.
+  migrate:
+    <<: *app
+    command: ["dist/platform/migrate.js"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -10,7 +68,7 @@ services:
       POSTGRES_PASSWORD: shortener
       POSTGRES_DB: shortener
     ports:
-      - "127.0.0.1:5432:5432" # bound to localhost only, not your whole network
+      - "127.0.0.1:5432:5432" # localhost only, for `npm run dev` and psql
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -18,6 +76,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    restart: unless-stopped
 
   valkey:
     image: valkey/valkey:8-alpine
@@ -43,6 +102,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    restart: unless-stopped
 
 volumes:
   postgres-data:

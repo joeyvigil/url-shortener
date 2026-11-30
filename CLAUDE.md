@@ -66,7 +66,11 @@ and it's commented.)
   Tests need `npm run db:up`. They use a separate `shortener_test` DB (auto-created and
   migrated by `test/global-setup.ts`) and Valkey DB 1, so they never touch dev data.
 - `npm run check` — all of the above; must pass before a milestone is considered done
-- `docker compose up --build` — full stack (Caddy + web x3 + worker + scheduler + Postgres + Valkey)
+- `docker compose up -d --build --wait` — full stack at http://localhost:8090 (Caddy + web x3 +
+  migrate + Postgres + Valkey; worker/scheduler from milestone 5). Port: `HTTP_PORT=xxxx`.
+  Note: `npm run dev` (port 3100) and the stack share the same Postgres/Valkey containers.
+- `docker compose up -d --scale web=5` — change replica count; Caddy picks them up within ~5s
+- `docker buildx build --platform linux/arm64 .` — verify the OCI (ARM) build (~3 min via QEMU)
 - `npm run loadtest` — run k6 in Docker against the stack
 
 ## Conventions
