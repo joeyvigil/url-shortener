@@ -5,6 +5,7 @@ const valid = {
   BASE_URL: "http://localhost:8080/",
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
   VALKEY_URL: "redis://localhost:6379",
+  IP_HASH_SECRET: "test-secret-at-least-16",
 };
 
 describe("parseConfig", () => {

@@ -18,6 +18,13 @@ const ConfigSchema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 
   VALKEY_URL: z.string().startsWith("redis"),
+
+  // Secret key for hashing client IPs (HMAC). Must be the same on every replica so the
+  // same visitor gets the same hash, and kept secret so hashes can't be reversed.
+  IP_HASH_SECRET: z.string().min(16, "IP_HASH_SECRET must be at least 16 characters"),
+
+  // How often the scheduler rolls raw clicks up into daily stats.
+  ROLLUP_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

@@ -1,5 +1,5 @@
-# Full local stack: Caddy → 3 web replicas → Postgres + Valkey.
-# (worker and scheduler roles arrive in milestone 5.)
+# Full local stack:
+#   Caddy → 3 web replicas ─(clicks queue in Valkey)→ worker → Postgres ← scheduler
 name: url-shortener
 
 # Settings shared by every app container (YAML anchor, merged in below).
@@ -16,6 +16,9 @@ x-app: &app
     # 3 web replicas × 10 = 30 connections, well under Postgres's default of 100.
     DB_POOL_MAX: "10"
     VALKEY_URL: redis://valkey:6379
+    # Dev-only value. In production this comes from a secret store, never the repo.
+    IP_HASH_SECRET: dev-only-ip-hash-secret-change-me
+    ROLLUP_INTERVAL_MS: "60000"
   restart: unless-stopped
 
 services:
@@ -49,6 +52,31 @@ services:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+
+  # Consumes the clicks queue and batch-inserts into Postgres. Stateless — scale it
+  # up (`--scale worker=3`) if the queue backs up; BullMQ gives each job to one worker.
+  worker:
+    <<: *app
+    command: ["dist/main.js", "--role=worker"]
+    deploy:
+      replicas: 1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+
+  # Periodic jobs. Exactly ONE: every copy would run every job, so 3 schedulers mean
+  # 3x the work. (The rollup itself is safe even if two overlap — it locks its
+  # watermark row — but most periodic jobs aren't, so the rule is: one scheduler.)
+  scheduler:
+    <<: *app
+    command: ["dist/main.js", "--role=scheduler"]
+    deploy:
+      replicas: 1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   # One-off job: apply migrations, then exit. App services wait for it to succeed,
   # so the schema is always in place before any code that needs it starts.

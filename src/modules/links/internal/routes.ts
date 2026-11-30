@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { config } from "../../../platform/config.ts";
+import { publishClick } from "./click.ts";
 import { CreateLinkBody } from "./schemas.ts";
 import { createLink, getLink, resolveCode } from "./service.ts";
 
@@ -27,7 +28,8 @@ export function linksRoutes(app: FastifyInstance) {
     const { code } = CodeParams.parse(req.params);
     const url = await resolveCode(code);
     if (!url) return reply.status(404).send({ error: "not_found" });
-    // TODO(milestone 5): publish link.clicked here, without awaiting the work.
+    // Not awaited: analytics picks this up in the background (see analytics module).
+    publishClick(code, req);
     // 302 (temporary), not 301: browsers cache 301s forever and would skip us on
     // repeat clicks, so those clicks could never be counted (or the link changed).
     return reply.redirect(url, 302);

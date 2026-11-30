@@ -67,11 +67,20 @@ and it's commented.)
   migrated by `test/global-setup.ts`) and Valkey DB 1, so they never touch dev data.
 - `npm run check` — all of the above; must pass before a milestone is considered done
 - `docker compose up -d --build --wait` — full stack at http://localhost:8090 (Caddy + web x3 +
-  migrate + Postgres + Valkey; worker/scheduler from milestone 5). Port: `HTTP_PORT=xxxx`.
+  worker + scheduler + migrate + Postgres + Valkey). Port: `HTTP_PORT=xxxx`.
   Note: `npm run dev` (port 3100) and the stack share the same Postgres/Valkey containers.
 - `docker compose up -d --scale web=5` — change replica count; Caddy picks them up within ~5s
 - `docker buildx build --platform linux/arm64 .` — verify the OCI (ARM) build (~3 min via QEMU)
 - `npm run loadtest` — run k6 in Docker against the stack
+
+## Decisions that differ from / extend the spec
+- `analytics.clicks` has `event_id uuid UNIQUE` + `inserted_at`: idempotent inserts under
+  at-least-once delivery, and a safe rollup watermark (rollup lag 30s ≥ 2× the 10s insert
+  `statement_timeout` — see `analytics/internal/repo.ts`).
+- The IP is HMAC-hashed (`IP_HASH_SECRET`) in the web process; the raw IP never reaches the queue.
+- Referrers are stored as host only; `analytics.daily_referrers` backs "top referrers".
+- Event types are added to `platform/events.ts`'s `EventMap` by declaration merging from each
+  module's `events.ts`, so platform never imports modules.
 
 ## Conventions
 - Config comes only from env vars, parsed once with Zod in `src/platform/config.ts`.
