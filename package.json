@@ -1,0 +1,43 @@
+{
+  "name": "url-shortener",
+  "version": "1.0.0",
+  "description": "Scalable URL shortener — a modular monolith learning project",
+  "scripts": {
+    "dev": "tsx watch src/main.ts --role=web",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:boundaries": "depcruise src --config .dependency-cruiser.cjs",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run check:boundaries"
+  },
+  "type": "module",
+  "dependencies": {
+    "bullmq": "^6.7.10",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "dependency-cruiser": "^18.9.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "msgpackr-extract": false
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  }
+}

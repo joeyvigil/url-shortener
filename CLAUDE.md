@@ -1,0 +1,73 @@
+# URL Shortener — project instructions
+
+## Purpose
+This is a **learning project**. The owner is learning how to build a *scalable* application
+for the first time. Optimize for clarity and understanding, not cleverness:
+- Prefer simple, readable code over abstractions. No frameworks-within-frameworks.
+- When making a non-obvious design choice (caching, queues, indexes, statelessness),
+  leave a short comment explaining **why**, and mention it in your summary.
+- Work in small, verifiable steps. After each milestone, run it and show it works.
+- Cost must stay **$0**: everything runs locally in Docker. Later stages target the
+  Oracle Cloud (OCI) Always Free tier (ARM / arm64).
+
+The current task spec is in `docs/stage-1-spec.md`. Read it before starting work.
+
+## Architecture: modular monolith
+One codebase, one Docker image, run in three **roles** chosen by a CLI flag:
+- `--role=web` — HTTP API + redirects (stateless, runs as several replicas)
+- `--role=worker` — consumes background jobs from the queue
+- `--role=scheduler` — periodic jobs (e.g. stats rollups)
+
+Business code lives in modules under `src/modules/<name>/`. Shared infrastructure lives
+in `src/platform/`.
+
+### Module rules (enforced by dependency-cruiser in CI — do not weaken the rules)
+1. A module's **only** public entry point is `src/modules/<name>/api.ts`
+   (plus `events.ts` for event type definitions).
+   Other modules may import those files and nothing else from that module.
+2. Never import another module's `internal/` or `db/` files.
+3. **Each module owns its data**: one Postgres schema per module (`links.*`, `analytics.*`).
+   A module never reads or writes another module's tables — it calls that module's `api.ts`.
+4. Side effects across modules go through the in-process **event bus**
+   (`src/platform/events.ts`), not direct calls, when the caller doesn't need an answer.
+5. `src/platform/` must never import from `src/modules/`.
+
+### The web role must be stateless
+No in-memory sessions, caches or counters that other replicas would need. Shared state
+goes in Postgres or Valkey. (Small per-process caches are fine only if staleness is OK
+and it's commented.)
+
+## Stack
+- **Node.js 24 LTS** in Docker (`node:24-alpine`); local Node is newer, which is fine.
+- **TypeScript** (strict mode, ESM), run in dev with `tsx`, built with `tsc`.
+  Pinned to **TS 6**: TS 7.0 (the Go port) lacks the compiler API dependency-cruiser
+  needs, so boundary checks silently cruise 0 files. Revisit when TS 7.1 is stable.
+  Relative imports use `.ts` extensions; `tsc` rewrites them to `.js` on build.
+- **npm** (pnpm is not installed — don't use it).
+- **Fastify** for HTTP, **Zod** for validation of all input and env config.
+- **PostgreSQL 17** via the `pg` driver with **hand-written SQL** (no ORM — learning SQL is
+  part of the point). Migrations are plain `.sql` files per module, applied by a small
+  runner in `src/platform/migrate.ts`.
+- **Valkey 8** (Redis-compatible) via `ioredis`: caching + rate limiting.
+- **BullMQ** (on Valkey) for the job queue.
+- **Pino** logging (Fastify's built-in), structured JSON, every log line includes `module`.
+- **Vitest** for tests. **Biome** for lint + format. **dependency-cruiser** for boundaries.
+- **Caddy** as the local load balancer in front of the web replicas.
+- **k6** for load tests — it is NOT installed locally; run it via the `grafana/k6` Docker image.
+
+## Commands
+(Keep this section updated as scripts are added.)
+- `npm run dev` — run web role locally with tsx watch (needs `docker compose up postgres valkey`)
+- `npm run typecheck` / `npm run lint` / `npm run test` / `npm run check:boundaries`
+- `npm run check` — all of the above; must pass before a milestone is considered done
+- `docker compose up --build` — full stack (Caddy + web x3 + worker + scheduler + Postgres + Valkey)
+- `npm run loadtest` — run k6 in Docker against the stack
+
+## Conventions
+- Config comes only from env vars, parsed once with Zod in `src/platform/config.ts`.
+- All SQL uses parameterized queries. Never string-concatenate user input into SQL.
+- Every HTTP input is validated with Zod at the route.
+- Graceful shutdown on SIGTERM for every role (stop accepting work, drain, close pools).
+- Images must build for `linux/arm64` as well as `linux/amd64` (OCI ARM later).
+- Don't add dependencies casually; say why when you add one.
+- Commit only when asked. Keep commits small and per milestone.
