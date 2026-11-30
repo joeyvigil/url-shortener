@@ -1,3 +1,4 @@
+import { linksRoutes } from "./modules/links/api.ts";
 import { config } from "./platform/config.ts";
 import { pool } from "./platform/db.ts";
 import { buildServer } from "./platform/http.ts";
@@ -9,7 +10,7 @@ import { parseRole, type Role } from "./role.ts";
 const log = moduleLogger("main");
 
 async function startWeb() {
-  const app = await buildServer([]);
+  const app = await buildServer([linksRoutes]);
   // app.close() stops accepting new connections and waits for in-flight requests.
   onShutdown("http", () => app.close());
   await app.listen({ host: config.HOST, port: config.PORT });

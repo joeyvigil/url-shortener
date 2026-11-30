@@ -1,4 +1,4 @@
-// Integration test: needs `npm run db:up` (real Postgres + Valkey).
+// Integration test: needs `npm run db:up` (real Postgres + Valkey, test database).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { pool } from "../src/platform/db.ts";

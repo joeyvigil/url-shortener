@@ -63,6 +63,8 @@ and it's commented.)
 - `npm run dev` — run web role locally with tsx watch (needs `npm run db:up`)
 - `npm run build` — tsc to `dist/` + copy `.sql` migrations alongside
 - `npm run typecheck` / `npm run lint` / `npm run test` / `npm run check:boundaries`
+  Tests need `npm run db:up`. They use a separate `shortener_test` DB (auto-created and
+  migrated by `test/global-setup.ts`) and Valkey DB 1, so they never touch dev data.
 - `npm run check` — all of the above; must pass before a milestone is considered done
 - `docker compose up --build` — full stack (Caddy + web x3 + worker + scheduler + Postgres + Valkey)
 - `npm run loadtest` — run k6 in Docker against the stack
