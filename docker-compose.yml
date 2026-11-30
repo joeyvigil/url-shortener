@@ -1,0 +1,49 @@
+# Local stack. Milestone 2: just the data stores; app services come in milestone 4.
+name: url-shortener
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Dev-only credentials.
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: shortener
+      POSTGRES_DB: shortener
+    ports:
+      - "127.0.0.1:5432:5432" # bound to localhost only, not your whole network
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shortener -d shortener"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command:
+      - valkey-server
+      # The job queue lives in Valkey too, so persist it: with AOF, a restart loses
+      # at most ~1s of queued clicks instead of all of them.
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      # BullMQ requires noeviction: under memory pressure Valkey must refuse writes
+      # rather than silently delete queued jobs. That means cache keys MUST have a
+      # TTL, because Valkey won't evict them for us.
+      - --maxmemory-policy
+      - noeviction
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:
+  valkey-data:

@@ -1,18 +1,36 @@
-// Entry point. One image, three roles — the role is picked by a CLI flag so the
-// same build can run as web replicas, a worker, or the scheduler.
-const ROLES = ["web", "worker", "scheduler"] as const;
-type Role = (typeof ROLES)[number];
+import { config } from "./platform/config.ts";
+import { pool } from "./platform/db.ts";
+import { buildServer } from "./platform/http.ts";
+import { moduleLogger } from "./platform/logger.ts";
+import { installShutdownHandlers, onShutdown } from "./platform/shutdown.ts";
+import { valkey } from "./platform/valkey.ts";
+import { parseRole, type Role } from "./role.ts";
 
-export function parseRole(argv: string[]): Role {
-  const arg = argv.find((a) => a.startsWith("--role="));
-  const value = arg?.slice("--role=".length);
-  if (!value || !(ROLES as readonly string[]).includes(value)) {
-    throw new Error(`Missing or invalid --role. Expected one of: ${ROLES.join(", ")}`);
-  }
-  return value as Role;
+const log = moduleLogger("main");
+
+async function startWeb() {
+  const app = await buildServer([]);
+  // app.close() stops accepting new connections and waits for in-flight requests.
+  onShutdown("http", () => app.close());
+  await app.listen({ host: config.HOST, port: config.PORT });
 }
 
-if (import.meta.main) {
-  const role = parseRole(process.argv.slice(2));
-  console.log(`starting role=${role} (skeleton — nothing to run yet)`);
+const starters: Record<Role, () => Promise<void>> = {
+  web: startWeb,
+  worker: async () => log.warn("worker role arrives in milestone 5"),
+  scheduler: async () => log.warn("scheduler role arrives in milestone 5"),
+};
+
+const role = parseRole(process.argv.slice(2));
+installShutdownHandlers();
+// Registered first so they close last (see shutdown.ts).
+onShutdown("postgres", () => pool.end());
+onShutdown("valkey", () => valkey.quit());
+
+try {
+  await starters[role]();
+  log.info({ role }, "started");
+} catch (err) {
+  log.fatal({ err, role }, "failed to start");
+  process.exit(1);
 }

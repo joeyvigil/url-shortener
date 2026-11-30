@@ -57,7 +57,11 @@ and it's commented.)
 
 ## Commands
 (Keep this section updated as scripts are added.)
-- `npm run dev` — run web role locally with tsx watch (needs `docker compose up postgres valkey`)
+- `cp .env.example .env` once; dev server runs on port 3100 (3000/8080 are taken on this machine)
+- `npm run db:up` — start Postgres + Valkey in Docker and wait until healthy
+- `npm run migrate` — apply pending SQL migrations
+- `npm run dev` — run web role locally with tsx watch (needs `npm run db:up`)
+- `npm run build` — tsc to `dist/` + copy `.sql` migrations alongside
 - `npm run typecheck` / `npm run lint` / `npm run test` / `npm run check:boundaries`
 - `npm run check` — all of the above; must pass before a milestone is considered done
 - `docker compose up --build` — full stack (Caddy + web x3 + worker + scheduler + Postgres + Valkey)

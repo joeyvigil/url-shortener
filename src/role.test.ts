@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRole } from "./main.ts";
+import { parseRole } from "./role.ts";
 
 describe("parseRole", () => {
   it("accepts a valid role", () => {
