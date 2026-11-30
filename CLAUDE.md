@@ -71,7 +71,9 @@ and it's commented.)
   Note: `npm run dev` (port 3100) and the stack share the same Postgres/Valkey containers.
 - `docker compose up -d --scale web=5` — change replica count; Caddy picks them up within ~5s
 - `docker buildx build --platform linux/arm64 .` — verify the OCI (ARM) build (~3 min via QEMU)
-- `npm run loadtest` — run k6 in Docker against the stack
+- `npm run loadtest` / `npm run loadtest:create` — k6 (pinned 2.4.0) in Docker against the running
+  stack via Caddy. Reset data first (`docker compose down -v && docker compose up -d --wait`)
+  and record results in `docs/loadtest-results.md`. This laptop is a 4-thread i5-4300U.
 
 ## Decisions that differ from / extend the spec
 - `analytics.clicks` has `event_id uuid UNIQUE` + `inserted_at`: idempotent inserts under

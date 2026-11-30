@@ -1,7 +1,7 @@
 {
   "name": "url-shortener",
   "version": "1.0.0",
-  "description": "Scalable URL shortener — a modular monolith learning project",
+  "description": "Scalable URL shortener \u2014 a modular monolith learning project",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts --role=web",
     "build": "tsc -p tsconfig.build.json && node scripts/copy-migrations.mjs",
@@ -14,7 +14,9 @@
     "check:boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run check:boundaries",
     "migrate": "tsx --env-file-if-exists=.env src/platform/migrate.ts",
-    "db:up": "docker compose up -d --wait postgres valkey"
+    "db:up": "docker compose up -d --wait postgres valkey",
+    "loadtest": "docker compose --profile loadtest run --rm k6 run /scripts/redirect.js",
+    "loadtest:create": "docker compose --profile loadtest run --rm k6 run /scripts/create.js"
   },
   "type": "module",
   "dependencies": {

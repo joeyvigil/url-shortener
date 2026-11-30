@@ -88,6 +88,16 @@ services:
       postgres:
         condition: service_healthy
 
+  # Load generator. Only starts when asked: `npm run loadtest` (uses the profile).
+  # Runs inside the Compose network and goes through Caddy, like real traffic.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: ["loadtest"]
+    volumes:
+      - ./loadtest:/scripts:ro
+    environment:
+      BASE_URL: http://caddy
+
   postgres:
     image: postgres:17-alpine
     environment:
