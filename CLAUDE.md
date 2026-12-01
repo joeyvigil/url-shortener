@@ -10,7 +10,8 @@ for the first time. Optimize for clarity and understanding, not cleverness:
 - Cost must stay **$0**: everything runs locally in Docker. Later stages target the
   Oracle Cloud (OCI) Always Free tier (ARM / arm64).
 
-The current task spec is in `docs/stage-1-spec.md`. Read it before starting work.
+Stage 1 (local, `docs/stage-1-spec.md`) is complete. The current task spec is
+`docs/stage-2-spec.md` (deploy to OCI Always Free). Read it before starting work.
 
 ## Architecture: modular monolith
 One codebase, one Docker image, run in three **roles** chosen by a CLI flag:
@@ -76,6 +77,10 @@ and it's commented.)
   and record results in `docs/loadtest-results.md`. This laptop is a 4-thread i5-4300U.
 - `npm run stack:loadtest` — start the stack with the create rate limit lifted (k6 is one IP).
   Shell overrides for the stack: `RATE_LIMIT_CREATE_PER_MIN`, `LOG_REQUESTS` (default false).
+- CI: `.github/workflows/ci.yml` runs `npm run check` on every push/PR; on `main` it builds
+  amd64 + arm64 natively and publishes `ghcr.io/joeyvigil/url-shortener:{main,sha-<commit>}`.
+  Lint workflows with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`.
+- Git: push over HTTPS (SSH is blocked on this network); commits use the GitHub noreply email.
 
 ## Decisions that differ from / extend the spec
 - `analytics.clicks` has `event_id uuid UNIQUE` + `inserted_at`: idempotent inserts under
