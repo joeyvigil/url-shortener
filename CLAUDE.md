@@ -74,6 +74,8 @@ and it's commented.)
 - `npm run loadtest` / `npm run loadtest:create` — k6 (pinned 2.4.0) in Docker against the running
   stack via Caddy. Reset data first (`docker compose down -v && docker compose up -d --wait`)
   and record results in `docs/loadtest-results.md`. This laptop is a 4-thread i5-4300U.
+- `npm run stack:loadtest` — start the stack with the create rate limit lifted (k6 is one IP).
+  Shell overrides for the stack: `RATE_LIMIT_CREATE_PER_MIN`, `LOG_REQUESTS` (default false).
 
 ## Decisions that differ from / extend the spec
 - `analytics.clicks` has `event_id uuid UNIQUE` + `inserted_at`: idempotent inserts under

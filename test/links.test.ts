@@ -4,10 +4,12 @@ import { createLink, linkExists, linksRoutes } from "../src/modules/links/api.ts
 import { pool } from "../src/platform/db.ts";
 import { buildServer } from "../src/platform/http.ts";
 import { valkey } from "../src/platform/valkey.ts";
+import { resetValkeyKeys } from "./helpers.ts";
 
 const app = await buildServer([linksRoutes]);
 
 beforeEach(async () => {
+  await resetValkeyKeys();
   await pool.query("TRUNCATE links.links");
 });
 afterAll(async () => {

@@ -16,7 +16,8 @@
     "migrate": "tsx --env-file-if-exists=.env src/platform/migrate.ts",
     "db:up": "docker compose up -d --wait postgres valkey",
     "loadtest": "docker compose --profile loadtest run --rm k6 run /scripts/redirect.js",
-    "loadtest:create": "docker compose --profile loadtest run --rm k6 run /scripts/create.js"
+    "loadtest:create": "docker compose --profile loadtest run --rm k6 run /scripts/create.js",
+    "stack:loadtest": "RATE_LIMIT_CREATE_PER_MIN=1000000 docker compose up -d --build --wait"
   },
   "type": "module",
   "dependencies": {

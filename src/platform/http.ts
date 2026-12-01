@@ -1,11 +1,13 @@
 import { hostname } from "node:os";
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import Fastify, { type FastifyBaseLogger, type FastifyInstance, LogController } from "fastify";
 import { ZodError } from "zod";
+import { config } from "./config.ts";
 import { pool } from "./db.ts";
 import { moduleLogger } from "./logger.ts";
 import { valkey } from "./valkey.ts";
 
 const HOSTNAME = hostname();
+const SLOW_REQUEST_MS = 500;
 // Typed as Fastify's logger interface so the app keeps Fastify's default generics.
 const httpLog: FastifyBaseLogger = moduleLogger("http");
 
@@ -15,10 +17,27 @@ export type RouteRegistrar = (app: FastifyInstance) => void | Promise<void>;
 export async function buildServer(registrars: RouteRegistrar[] = []): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: httpLog,
-    // We sit behind a load balancer (Caddy, later the OCI LB). Trust its
-    // X-Forwarded-For header so request.ip is the real client, not the proxy.
-    trustProxy: true,
+    // We sit behind exactly ONE proxy (Caddy, later the OCI load balancer), so take
+    // the client IP from the last X-Forwarded-For entry — the one our proxy added.
+    // `true` would trust the whole header, and the left part is written by the client:
+    // anyone could claim any IP and walk around the per-IP rate limit.
+    // (hop 0 = the proxy that connected to us; trust it and nothing further back.)
+    trustProxy: (_address, hop) => hop < 1,
+    logController: new LogController({ disableRequestLogging: !config.LOG_REQUESTS }),
   });
+
+  if (!config.LOG_REQUESTS) {
+    // Even with per-request logs off, keep the ones you'd want during an incident.
+    app.addHook("onResponse", async (req, reply) => {
+      const ms = reply.elapsedTime;
+      if (reply.statusCode >= 500 || ms > SLOW_REQUEST_MS) {
+        req.log.warn(
+          { method: req.method, url: req.url, statusCode: reply.statusCode, ms },
+          "slow or failed request",
+        );
+      }
+    });
+  }
 
   // Shows which replica answered — handy for watching load balancing work.
   app.addHook("onSend", async (_req, reply) => {

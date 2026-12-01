@@ -83,3 +83,77 @@ request at `info` level.
    per-request logs and keeping errors is one option; counting requests as metrics
    instead of log lines is another.
 3. Watch whether the click queue still builds up once the redirects are cheaper.
+
+---
+
+## Run 2: Valkey cache-aside for redirects (milestone 7)
+**Change:** `resolveCode` checks Valkey first (`links:url:<code>`, 1h TTL ± 10% jitter).
+On a miss it queries Postgres and stores the answer. "Not found" is cached for 60s,
+and creating a link writes its cache entry immediately. Everything else is the same as
+run 1, including per-request logging.
+
+| Metric | Run 1 (baseline) | Run 2 (cache) | Change |
+|---|---|---|---|
+| Throughput | 1,053 req/s | **1,283 req/s** | **+22%** |
+| Latency median | 26.1 ms | 23.1 ms | −12% |
+| Latency p95 | 72.7 ms | **55.2 ms** | **−24%** |
+| Latency p99 | 107.8 ms | **77.9 ms** | **−28%** |
+| Max | 686 ms | 235 ms | |
+| Postgres lookups on `links.links` | ≈160,000 (one per request) | **10,711** | **−93%** |
+| Postgres CPU at peak | 49% | **21%** | |
+| Click queue at end of test | 24,482 (falling behind) | **0** (keeping up) | |
+| Clicks stored vs 302s served | 151,050 / 151,050 | 185,026 / 185,026 | no loss |
+
+**Why it worked:** 80% of traffic goes to 20 hot links. After the first request for each,
+they never touch Postgres again. A Valkey GET is a simple in-memory hash lookup, while a
+Postgres query has to be parsed and planned, go through an index lookup, and run inside a
+transaction. That freed CPU, which went into serving more requests and let the worker keep
+up with the click queue.
+
+**What the cache can't fix:** the remaining ~10.7k lookups are the 5% of requests for
+*random* unknown codes. Each one is new, so it's always a miss. Negative caching only helps
+when the *same* bad code is requested repeatedly (a broken link posted somewhere, or a bot
+retrying). Per-IP rate limiting on 404s would be the defense against random-code scanning.
+
+**New bottleneck:** at peak, Caddy (57%), Valkey (56%) and k6 (55%) are now the busiest
+containers. On a 4-thread machine that also runs the load generator, we're measuring the
+laptop's total CPU, not any single component's limit.
+
+## Run 3: per-request logging off (milestone 7)
+**Change:** `LOG_REQUESTS=false`. Fastify no longer writes two JSON lines per request;
+5xx responses and requests slower than 500 ms are still logged. Cache stays on. I ran it
+twice because the first result looked inconsistent.
+
+| Metric | Run 2 (cache) | Run 3a | Run 3b (repeat) |
+|---|---|---|---|
+| Throughput | 1,283 req/s | 1,365 req/s | 1,503 req/s |
+| Latency median | 23.1 ms | 19.5 ms | 18.9 ms |
+| Latency p95 | 55.2 ms | 60.8 ms | 49.6 ms |
+| Latency p99 | 77.9 ms | 104.6 ms | 81.6 ms |
+| Max | 235 ms | 710 ms | 336 ms |
+| Web log lines | ≈390,000 | 11 | 11 |
+
+**Conclusion:** dropping per-request logs gives **about 6–17% more throughput** and a lower
+median. The p95/p99 differences are within run-to-run noise: the two identical runs
+(3a and 3b) differ by 10% in throughput and 23 ms at p99. **Lesson: repeat a run before
+believing a small difference,** especially on a laptop that runs other things too.
+
+**Decision:** `LOG_REQUESTS` defaults to `false` in the Compose stack (production-like) and
+stays `true` for `npm run dev`. In production, request counts and latencies belong in
+*metrics* (counters and histograms, planned for stage 2 monitoring), not in one log line
+per request.
+
+## Link creation with rate limiting (milestone 7)
+Rate limiting was lifted for the test (`npm run stack:loadtest`); logging on, as in run 1.
+
+| Metric | Run 1 | With rate limiting + cache warm-up |
+|---|---|---|
+| Throughput | 799 req/s | 627 req/s (−21%) |
+| Latency p95 / p99 | 19.6 / 27.8 ms | 24.9 / 34.4 ms |
+
+Each create now makes two extra Valkey round trips: the rate-limit `INCR`+`EXPIRE` and the
+cache `SET`. The `SET` is needed anyway, because it replaces a cached "not found" for that
+code. That's a good trade for a URL shortener, which sees far more redirects than creates.
+
+With the real limit (30/min), checked through Caddy: requests 1–30 → 201, 31+ → **429** with
+`Retry-After`. Putting a fake IP in `X-Forwarded-For` doesn't get around it.

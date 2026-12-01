@@ -23,6 +23,14 @@ const ConfigSchema = z.object({
   // same visitor gets the same hash, and kept secret so hashes can't be reversed.
   IP_HASH_SECRET: z.string().min(16, "IP_HASH_SECRET must be at least 16 characters"),
 
+  // Per-IP limit on link creation, shared by all replicas via Valkey.
+  // Load tests raise it (see CLAUDE.md), since k6 sends everything from one IP.
+  RATE_LIMIT_CREATE_PER_MIN: z.coerce.number().int().min(1).default(30),
+
+  // Log a line for every HTTP request? Useful while developing, expensive under load
+  // (see docs/loadtest-results.md). Errors and slow requests are always logged.
+  LOG_REQUESTS: z.stringbool().default(true),
+
   // How often the scheduler rolls raw clicks up into daily stats.
   ROLLUP_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
 });

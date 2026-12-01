@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { config } from "../../../platform/config.ts";
+import { checkRateLimit } from "../../../platform/rate-limit.ts";
 import { publishClick } from "./click.ts";
 import { CreateLinkBody } from "./schemas.ts";
 import { createLink, getLink, resolveCode } from "./service.ts";
@@ -10,6 +11,16 @@ const CodeParams = z.object({ code: z.string() });
 
 export function linksRoutes(app: FastifyInstance) {
   app.post("/api/links", async (req, reply) => {
+    // Rate limit before doing any work. req.ip is the real client (see trustProxy).
+    const rl = await checkRateLimit(`create:${req.ip}`, config.RATE_LIMIT_CREATE_PER_MIN, 60);
+    reply.header("RateLimit-Limit", rl.limit);
+    reply.header("RateLimit-Remaining", rl.remaining);
+    reply.header("RateLimit-Reset", rl.resetSeconds);
+    if (!rl.allowed) {
+      reply.header("Retry-After", rl.resetSeconds);
+      return reply.status(429).send({ error: "rate_limited" });
+    }
+
     const input = CreateLinkBody.parse(req.body);
     const result = await createLink(input);
     if (!result.ok) return reply.status(409).send({ error: "code_taken" });

@@ -14,6 +14,7 @@ import { pool } from "../src/platform/db.ts";
 import { drainEvents } from "../src/platform/events.ts";
 import { buildServer } from "../src/platform/http.ts";
 import { valkey } from "../src/platform/valkey.ts";
+import { resetValkeyKeys } from "./helpers.ts";
 
 const app = await buildServer([linksRoutes, analyticsRoutes]);
 const producer = startClickProducer();
@@ -22,6 +23,7 @@ const admin = new Queue("clicks", { connection: { url: config.VALKEY_URL } });
 
 beforeAll(() => app.ready());
 beforeEach(async () => {
+  await resetValkeyKeys();
   await pool.query(`TRUNCATE links.links, analytics.clicks, analytics.daily_stats,
                     analytics.daily_referrers RESTART IDENTITY`);
   await pool.query("UPDATE analytics.rollup_state SET last_id = 0");

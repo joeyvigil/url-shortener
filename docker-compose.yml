@@ -19,6 +19,10 @@ x-app: &app
     # Dev-only value. In production this comes from a secret store, never the repo.
     IP_HASH_SECRET: dev-only-ip-hash-secret-change-me
     ROLLUP_INTERVAL_MS: "60000"
+    # Overridable from the shell, e.g. for load tests (see `npm run stack:loadtest`).
+    RATE_LIMIT_CREATE_PER_MIN: ${RATE_LIMIT_CREATE_PER_MIN:-30}
+    # Off by default here (production-like): see run 3 in docs/loadtest-results.md.
+    LOG_REQUESTS: ${LOG_REQUESTS:-false}
   restart: unless-stopped
 
 services:

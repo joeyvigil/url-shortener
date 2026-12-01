@@ -1,3 +1,4 @@
+import { getCachedUrl, rememberUrl } from "./cache.ts";
 import { generateCode, isValidCode } from "./code.ts";
 import * as repo from "./repo.ts";
 import type { CreateLinkInput } from "./schemas.ts";
@@ -17,14 +18,21 @@ export async function createLink(
 ): Promise<CreateLinkResult> {
   if (input.customCode) {
     const link = await repo.insertLink(input.customCode, input.url);
-    return link ? { ok: true, link } : { ok: false, reason: "code_taken" };
+    if (!link) return { ok: false, reason: "code_taken" };
+    // Overwrites any cached "not found" for this code (someone may have tried it
+    // before it existed), and pre-warms the cache for the first click.
+    await rememberUrl(link.code, link.url);
+    return { ok: true, link };
   }
 
   for (let attempt = 1; attempt <= MAX_GENERATE_ATTEMPTS; attempt++) {
     const code = generate();
     if (!isValidCode(code)) continue; // e.g. randomly generated "healthz"
     const link = await repo.insertLink(code, input.url);
-    if (link) return { ok: true, link };
+    if (link) {
+      await rememberUrl(link.code, link.url);
+      return { ok: true, link };
+    }
   }
   throw new Error(`Could not generate a unique code after ${MAX_GENERATE_ATTEMPTS} attempts`);
 }
@@ -34,11 +42,17 @@ export function getLink(code: string): Promise<Link | null> {
   return repo.findByCode(code);
 }
 
-/** Target URL for a code, or null. The redirect hot path (cache-aside arrives in milestone 7). */
+/** Target URL for a code, or null. The redirect hot path: cache-aside via Valkey. */
 export async function resolveCode(code: string): Promise<string | null> {
-  return (await getLink(code))?.url ?? null;
+  if (!isValidCode(code)) return null;
+  const cached = await getCachedUrl(code);
+  if (cached.hit) return cached.url;
+  const url = (await repo.findByCode(code))?.url ?? null;
+  await rememberUrl(code, url);
+  return url;
 }
 
+/** Uses the same cache as redirects, so the stats endpoint rarely touches links.* tables. */
 export async function linkExists(code: string): Promise<boolean> {
-  return (await getLink(code)) !== null;
+  return (await resolveCode(code)) !== null;
 }
