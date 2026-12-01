@@ -1,5 +1,7 @@
 # URL Shortener
 
+[![CI](https://github.com/joeyvigil/url-shortener/actions/workflows/ci.yml/badge.svg)](https://github.com/joeyvigil/url-shortener/actions/workflows/ci.yml)
+
 A URL shortener built as a learning project in **how to make an application scalable**.
 It's a *modular monolith*: one codebase and one Docker image, run in three roles
 (web, worker and scheduler). It runs as a full multi-replica stack on one laptop for
@@ -32,10 +34,10 @@ curl localhost:8090/api/links/aB3xY9k/stats
    redirect: │   │ link.clicked event → BullMQ job
    1. cache  │   │
    2. else DB│   ▼
-             │ ┌──────────────────────────────┐
-             ├►│ Valkey                       │  - redirect cache (code → URL, 1h TTL)
-             │ │                              │  - "not found" cache (60s)
-             │ │                              │  - rate-limit counters (per IP, per minute)
+             │ ┌──────────────────────────────┐  valkey-cache (64 MB, evicts LRU when full):
+             ├►│ Valkey ×2                    │  - redirect cache (code → URL, 1h TTL)
+             │ │  cache │ queue               │  - "not found" cache (60s), rate limits
+             │ │                              │  valkey-queue (never evicts, saved to disk):
              │ └──────────────┬───────────────┘  - "clicks" job queue (BullMQ)
              │                │ jobs
              │                ▼
@@ -56,11 +58,11 @@ curl localhost:8090/api/links/aB3xY9k/stats
 
 ### Life of a click
 1. `GET /aB3xY9k` arrives at any web replica through Caddy.
-2. The replica looks up the code in **Valkey**. On a miss it queries **Postgres** and caches
+2. The replica looks up the code in the **cache Valkey**. On a miss it queries **Postgres** and caches
    the answer. Unknown codes are cached too, for 60s.
 3. It responds **302** right away. Clicks are counted by an event published without
    waiting (fire-and-forget), so recording them never slows the redirect.
-4. The analytics module's subscriber puts a job on the **BullMQ** queue in Valkey. The
+4. The analytics module's subscriber puts a job on the **BullMQ** queue in the **queue Valkey**. The
    job contains an HMAC of the client IP; the raw IP never leaves the web process.
 5. The **worker** collects jobs and writes them with **one INSERT per batch** (up to 500
    rows). Each click has a unique `event_id`, so if the queue delivers a job twice,
@@ -97,7 +99,7 @@ tests). Everything else runs in containers.
 
 ### Full stack (what you'd deploy)
 ```bash
-docker compose up -d --build --wait    # Caddy + 3×web + worker + scheduler + Postgres + Valkey
+docker compose up -d --build --wait    # Caddy + 3×web + worker + scheduler + Postgres + 2×Valkey
 curl localhost:8090/healthz            # {"status":"ok"}
 docker compose up -d --scale web=5     # more replicas; Caddy finds them within ~5s
 docker compose down                    # stop (data is kept; add -v to wipe it)
@@ -108,7 +110,7 @@ The port defaults to **8090**; change it with `HTTP_PORT=9000 docker compose up 
 ```bash
 cp .env.example .env
 npm install
-npm run db:up        # just Postgres + Valkey in Docker
+npm run db:up        # just Postgres + one Valkey in Docker (serves as both cache and queue in dev)
 npm run migrate
 npm run dev          # web role with hot reload on http://localhost:3100
 ```
@@ -117,7 +119,7 @@ npm run dev          # web role with hot reload on http://localhost:3100
 ```bash
 npm run check        # typecheck + Biome lint + Vitest + dependency-cruiser boundaries
 ```
-Tests need `npm run db:up`. They use a separate `shortener_test` database and Valkey DB 1
+Tests need `npm run db:up`. They use a separate `shortener_test` database and Valkey DBs 1 (queue) and 2 (cache)
 (both created automatically), so they never touch your dev data.
 
 ### Load tests
@@ -140,7 +142,7 @@ in [`docs/loadtest-results.md`](docs/loadtest-results.md).
 | `GET /api/links/:code` | Link info `{ code, url, createdAt }` | `200`; `404` |
 | `GET /api/links/:code/stats` | `{ totalClicks, clicksPerDay[30], topReferrers[10] }`, up to ~90s behind | `200`; `404` |
 | `GET /healthz` | Liveness: is the process up? | `200` |
-| `GET /readyz` | Readiness: can it reach Postgres and Valkey? | `200`; `503` |
+| `GET /readyz` | Readiness: can it reach Postgres and both Valkeys? | `200`; `503` |
 
 - URLs must be `http`/`https` and at most 2,048 characters.
 - Custom codes are 4–32 characters of `[A-Za-z0-9_-]`.
@@ -155,7 +157,8 @@ message.
 | Variable | Default | Purpose |
 |---|---|---|
 | `DATABASE_URL` | *(required)* | Postgres connection |
-| `VALKEY_URL` | *(required)* | Valkey connection |
+| `VALKEY_URL` | *(required)* | Queue Valkey (`noeviction`; BullMQ) |
+| `CACHE_VALKEY_URL` | `VALKEY_URL` | Cache Valkey (LRU-capped; redirect cache + rate limits) |
 | `BASE_URL` | *(required)* | Public origin used to build `shortUrl` |
 | `IP_HASH_SECRET` | *(required, ≥16 chars)* | HMAC key for hashing client IPs |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Where the web role listens |
@@ -176,6 +179,7 @@ every container, so **compare these numbers with each other, not with other mach
 | Baseline (no cache) | 1,053 req/s | 72.7 ms | ~160,000 |
 | + Valkey cache-aside | 1,283 req/s | 55.2 ms | 10,711 (−93%) |
 | + Per-request logging off | 1,365–1,503 req/s | 49.6–60.8 ms | ~11,000 |
+| + Split cache/queue Valkey | 1,777–1,945 req/s | 41.4–44.4 ms | ~15,000 |
 
 All runs had zero errors, and every click was stored exactly once. Full details:
 [`docs/loadtest-results.md`](docs/loadtest-results.md).
@@ -242,19 +246,37 @@ cross-module import to make sure it fails. That's also why the project pins TS 6
 - **Repeat a run before believing a small difference.** Two identical runs differed by 10%.
 - **Shared state belongs in Valkey.** An in-memory rate limiter gives each client
   limit × replicas.
-- **Keys must expire.** Valkey never deletes keys on its own here, so every cache and
-  counter key has a TTL.
+- **Keys must expire.** With `noeviction`, Valkey never deletes keys on its own, so every
+  cache and counter key has a TTL. (This led to splitting Valkey in Stage 2; see below.)
 - **Fail open when Valkey is down.**
 - **Never trust the client-written part of `X-Forwarded-For`.**
 
 **8. This README.** Writing it down is how you find out whether you understood it.
 
+### Stage 2 so far
+**CI.** Every push runs the full check against real Postgres and Valkey. `main` builds
+the image natively on amd64 *and* arm64 runners (54s instead of ~3 min under emulation)
+and publishes one multi-arch image. A broken test or an illegal import never ships.
+
+**Split Valkey.** The cache and the queue need **opposite rules when memory runs out**:
+the cache should delete old entries, and the queue must never delete anything. One
+Valkey can only follow one rule, so each got its own instance. We proved it by flooding
+the 64 MB cache with 1M entries: it evicted old keys and every click was still recorded.
+The same flood against the old single Valkey made it refuse the click (`OOM`). As a bonus,
+throughput rose ~30%: Valkey is single-threaded, so cache lookups no longer wait in line
+behind queue commands. **Lesson:** don't let disposable data and must-not-lose data share
+a failure mode.
+
 ---
 
 ## What's next
-- **Stage 2:** deploy to the OCI Always Free tier. Terraform for 2 app VMs and 1 DB VM
-  behind the OCI load balancer, GitHub Actions building arm64 images, backups to Object
-  Storage, metrics and monitoring in place of per-request logs, and Cloudflare in front.
+- **Stage 2 (in progress):** deploy to the OCI Always Free tier. The free ARM allowance
+  was halved in 2026 (2 OCPUs / 12 GB), so the plan is two 1-OCPU ARM app VMs behind the
+  OCI load balancer, plus a small x86 VM for Postgres and both Valkeys. Everything is
+  built with Terraform, deployed by GitHub Actions with rolling updates, and backed up
+  nightly to Object Storage (with a real restore drill), because Oracle can reclaim idle
+  VMs. Cloudflare is deferred until there's a domain. ✅ CI, ✅ split Valkey; next: OCI
+  account, Terraform. Full plan: [`docs/stage-2-spec.md`](docs/stage-2-spec.md).
 - **Stage 3:** Kubernetes (OKE) with autoscaling and zero-downtime deploys.
 
-Specs: [`docs/stage-1-spec.md`](docs/stage-1-spec.md). Project conventions: [`CLAUDE.md`](CLAUDE.md).
+Specs: [`docs/stage-1-spec.md`](docs/stage-1-spec.md), [`docs/stage-2-spec.md`](docs/stage-2-spec.md). Project conventions: [`CLAUDE.md`](CLAUDE.md).

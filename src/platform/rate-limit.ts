@@ -1,5 +1,5 @@
 import { moduleLogger } from "./logger.ts";
-import { valkey } from "./valkey.ts";
+import { cacheValkey } from "./valkey.ts";
 
 const log = moduleLogger("rate-limit");
 
@@ -35,7 +35,7 @@ export async function checkRateLimit(
     // MULTI makes INCR + EXPIRE atomic, so a key can never be left without a TTL.
     // (Valkey runs with noeviction, so a key without a TTL would stay forever.)
     // EXPIRE ... NX only sets the TTL the first time.
-    const results = await valkey.multi().incr(key).expire(key, windowSeconds, "NX").exec();
+    const results = await cacheValkey.multi().incr(key).expire(key, windowSeconds, "NX").exec();
     const count = Number(results?.[0]?.[1] ?? 0);
     return {
       allowed: count <= limit,
@@ -44,6 +44,8 @@ export async function checkRateLimit(
       resetSeconds,
     };
   } catch (err) {
+    // Counters live in the CACHE Valkey: if one is evicted under memory pressure, the
+    // limit is briefly more lenient for that client — an acceptable failure mode.
     // Fail OPEN: if Valkey is down, let requests through rather than reject everyone.
     // A short gap in protection is better than a full outage of link creation.
     log.warn({ err: (err as Error).message, bucket }, "rate limit check failed; allowing");

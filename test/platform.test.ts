@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { pool } from "../src/platform/db.ts";
 import { buildServer } from "../src/platform/http.ts";
-import { valkey } from "../src/platform/valkey.ts";
+import { closeValkey } from "../src/platform/valkey.ts";
 
 const app = await buildServer([
   (a) => {
@@ -18,7 +18,7 @@ beforeAll(() => app.ready());
 afterAll(async () => {
   await app.close();
   await pool.end();
-  await valkey.quit();
+  await closeValkey();
 });
 
 describe("platform http", () => {
@@ -31,7 +31,12 @@ describe("platform http", () => {
   it("GET /readyz reports postgres and valkey ok", async () => {
     const res = await app.inject({ method: "GET", url: "/readyz" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ready: true, postgres: "ok", valkey: "ok" });
+    expect(res.json()).toEqual({
+      ready: true,
+      postgres: "ok",
+      valkeyCache: "ok",
+      valkeyQueue: "ok",
+    });
   });
 
   it("turns Zod validation errors into 400", async () => {

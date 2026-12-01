@@ -25,8 +25,8 @@ export default async function setup() {
   // Imported lazily so the platform's config sees the test env set in vitest.config.ts.
   const { migrate } = await import("../src/platform/migrate.ts");
   const { pool } = await import("../src/platform/db.ts");
-  const { valkey } = await import("../src/platform/valkey.ts");
+  const { closeValkey } = await import("../src/platform/valkey.ts");
   await migrate();
   await pool.end();
-  await valkey.quit();
+  await closeValkey();
 }

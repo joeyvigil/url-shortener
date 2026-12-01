@@ -1,5 +1,6 @@
 # Full local stack:
-#   Caddy → 3 web replicas ─(clicks queue in Valkey)→ worker → Postgres ← scheduler
+#   Caddy → 3 web replicas ─(clicks queue in valkey-queue)→ worker → Postgres ← scheduler
+#   web replicas also use valkey-cache for the redirect cache + rate limits
 name: url-shortener
 
 # Settings shared by every app container (YAML anchor, merged in below).
@@ -11,11 +12,13 @@ x-app: &app
     LOG_LEVEL: info
     PORT: "3000"
     BASE_URL: http://localhost:${HTTP_PORT:-8090}
-    # "postgres" / "valkey" are Compose service names, resolved by Docker DNS.
+    # "postgres" / "valkey-*" are Compose service names, resolved by Docker DNS.
     DATABASE_URL: postgres://shortener:shortener@postgres:5432/shortener
     # 3 web replicas × 10 = 30 connections, well under Postgres's default of 100.
     DB_POOL_MAX: "10"
-    VALKEY_URL: redis://valkey:6379
+    # Two Valkeys with opposite memory rules (see src/platform/valkey.ts).
+    VALKEY_URL: redis://valkey-queue:6379
+    CACHE_VALKEY_URL: redis://valkey-cache:6379
     # Dev-only value. In production this comes from a secret store, never the repo.
     IP_HASH_SECRET: dev-only-ip-hash-secret-change-me
     ROLLUP_INTERVAL_MS: "60000"
@@ -54,7 +57,9 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      valkey:
+      valkey-queue:
+        condition: service_healthy
+      valkey-cache:
         condition: service_healthy
 
   # Consumes the clicks queue and batch-inserts into Postgres. Stateless — scale it
@@ -67,7 +72,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      valkey:
+      valkey-queue:
         condition: service_healthy
 
   # Periodic jobs. Exactly ONE: every copy would run every job, so 3 schedulers mean
@@ -120,25 +125,48 @@ services:
       retries: 15
     restart: unless-stopped
 
-  valkey:
+  # Queue Valkey: BullMQ's clicks queue. Jobs exist nowhere else, so it never evicts and
+  # it persists to disk.
+  valkey-queue:
     image: valkey/valkey:8-alpine
     command:
       - valkey-server
-      # The job queue lives in Valkey too, so persist it: with AOF, a restart loses
-      # at most ~1s of queued clicks instead of all of them.
+      # With AOF, a restart loses at most ~1s of queued clicks instead of all of them.
       - --appendonly
       - "yes"
       - --maxmemory
       - 256mb
       # BullMQ requires noeviction: under memory pressure Valkey must refuse writes
-      # rather than silently delete queued jobs. That means cache keys MUST have a
-      # TTL, because Valkey won't evict them for us.
+      # rather than silently delete queued jobs (or the TTL'd job locks BullMQ uses).
       - --maxmemory-policy
       - noeviction
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:6379:6379" # for `npm run dev` and tests
     volumes:
       - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  # Cache Valkey: redirect cache + rate-limit counters. Disposable data, so it gets a
+  # FIXED memory budget and evicts the least-recently-used keys when full. A missing
+  # entry only costs one Postgres lookup. No disk persistence: it refills itself.
+  valkey-cache:
+    image: valkey/valkey:8-alpine
+    command:
+      - valkey-server
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --appendonly
+      - "no"
+      - --save
+      - ""
+    # No published port: only the app containers use it.
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s

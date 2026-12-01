@@ -4,7 +4,7 @@ import { ZodError } from "zod";
 import { config } from "./config.ts";
 import { pool } from "./db.ts";
 import { moduleLogger } from "./logger.ts";
-import { valkey } from "./valkey.ts";
+import { cacheValkey, queueValkey } from "./valkey.ts";
 
 const HOSTNAME = hostname();
 const SLOW_REQUEST_MS = 500;
@@ -66,11 +66,14 @@ export async function buildServer(registrars: RouteRegistrar[] = []): Promise<Fa
   app.get("/readyz", async (_req, reply) => {
     const checks = await Promise.allSettled([
       withTimeout(pool.query("SELECT 1"), 1_000),
-      withTimeout(valkey.ping(), 1_000),
+      withTimeout(cacheValkey.ping(), 1_000),
+      withTimeout(queueValkey.ping(), 1_000),
     ]);
-    const [postgres, valkeyStatus] = checks.map((c) => (c.status === "fulfilled" ? "ok" : "down"));
+    const [postgres, valkeyCache, valkeyQueue] = checks.map((c) =>
+      c.status === "fulfilled" ? "ok" : "down",
+    );
     const ready = checks.every((c) => c.status === "fulfilled");
-    return reply.status(ready ? 200 : 503).send({ ready, postgres, valkey: valkeyStatus });
+    return reply.status(ready ? 200 : 503).send({ ready, postgres, valkeyCache, valkeyQueue });
   });
 
   for (const register of registrars) await register(app);

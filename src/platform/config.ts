@@ -17,7 +17,10 @@ const ConfigSchema = z.object({
   // and must stay under Postgres's max_connections (default 100).
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 
+  // The queue Valkey (must never evict). Also the cache's fallback when unset.
   VALKEY_URL: z.string().startsWith("redis"),
+  // The cache Valkey (LRU-capped, disposable). Optional: falls back to VALKEY_URL.
+  CACHE_VALKEY_URL: z.string().startsWith("redis").optional(),
 
   // Secret key for hashing client IPs (HMAC). Must be the same on every replica so the
   // same visitor gets the same hash, and kept secret so hashes can't be reversed.

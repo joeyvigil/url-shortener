@@ -49,7 +49,9 @@ and it's commented.)
 - **PostgreSQL 17** via the `pg` driver with **hand-written SQL** (no ORM — learning SQL is
   part of the point). Migrations are plain `.sql` files per module, applied by a small
   runner in `src/platform/migrate.ts`.
-- **Valkey 8** (Redis-compatible) via `ioredis`: caching + rate limiting.
+- **Valkey 8** (Redis-compatible) via `ioredis`, as TWO instances: `valkey-cache` (64 MB,
+  `allkeys-lru`: redirect cache + rate limits, `CACHE_VALKEY_URL`) and `valkey-queue`
+  (`noeviction` + AOF: BullMQ only, `VALKEY_URL`). Never put must-keep data in the cache one.
 - **BullMQ** (on Valkey) for the job queue.
 - **Pino** logging (Fastify's built-in), structured JSON, every log line includes `module`.
 - **Vitest** for tests. **Biome** for lint + format. **dependency-cruiser** for boundaries.
@@ -59,7 +61,8 @@ and it's commented.)
 ## Commands
 (Keep this section updated as scripts are added.)
 - `cp .env.example .env` once; dev server runs on port 3100 (3000/8080 are taken on this machine)
-- `npm run db:up` — start Postgres + Valkey in Docker and wait until healthy
+- `npm run db:up` — start Postgres + valkey-queue in Docker and wait until healthy (dev and
+  tests use one Valkey: `CACHE_VALKEY_URL` unset falls back to `VALKEY_URL`; tests use DB 1/2)
 - `npm run migrate` — apply pending SQL migrations
 - `npm run dev` — run web role locally with tsx watch (needs `npm run db:up`)
 - `npm run build` — tsc to `dist/` + copy `.sql` migrations alongside
@@ -68,7 +71,7 @@ and it's commented.)
   migrated by `test/global-setup.ts`) and Valkey DB 1, so they never touch dev data.
 - `npm run check` — all of the above; must pass before a milestone is considered done
 - `docker compose up -d --build --wait` — full stack at http://localhost:8090 (Caddy + web x3 +
-  worker + scheduler + migrate + Postgres + Valkey). Port: `HTTP_PORT=xxxx`.
+  worker + scheduler + migrate + Postgres + valkey-queue + valkey-cache). Port: `HTTP_PORT=xxxx`.
   Note: `npm run dev` (port 3100) and the stack share the same Postgres/Valkey containers.
 - `docker compose up -d --scale web=5` — change replica count; Caddy picks them up within ~5s
 - `docker buildx build --platform linux/arm64 .` — verify the OCI (ARM) build (~3 min via QEMU)

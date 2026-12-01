@@ -11,7 +11,7 @@ import { drainEvents } from "./platform/events.ts";
 import { buildServer } from "./platform/http.ts";
 import { moduleLogger } from "./platform/logger.ts";
 import { installShutdownHandlers, onShutdown } from "./platform/shutdown.ts";
-import { valkey } from "./platform/valkey.ts";
+import { closeValkey } from "./platform/valkey.ts";
 import { parseRole, type Role } from "./role.ts";
 
 const log = moduleLogger("main");
@@ -45,7 +45,7 @@ const role = parseRole(process.argv.slice(2));
 installShutdownHandlers();
 // Registered first so they close last.
 onShutdown("postgres", () => pool.end());
-onShutdown("valkey", () => valkey.quit());
+onShutdown("valkey", closeValkey);
 
 try {
   await starters[role]();

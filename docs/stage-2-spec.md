@@ -77,7 +77,7 @@ Alternatives considered:
   to learn from.
 
 ## Milestones
-1. **CI (no OCI needed):** a GitHub Actions workflow that runs `npm run check` against
+1. ✅ **CI (no OCI needed):** a GitHub Actions workflow that runs `npm run check` against
    Postgres and Valkey service containers on every push and PR. On `main` it builds the
    image natively on amd64 *and* arm64 runners (free for public repos) and publishes one
    multi-arch image to `ghcr.io/joeyvigil/url-shortener` (tags `sha-<commit>` and `main`).
@@ -87,7 +87,8 @@ Alternatives considered:
 3. **Terraform, network:** VCN, a public subnet for the load balancer, a private (or locked
    down) subnet for the VMs, firewall rules: LB → app on :3000, app → data on 5432/6379,
    SSH only from your IP. Remote state goes in Object Storage.
-4. **Split Valkey (app + Compose, before OCI):** add `CACHE_VALKEY_URL`, run a separate
+4. ✅ **Split Valkey (app + Compose, before OCI):** *(done; see run 4 in
+   `docs/loadtest-results.md`)* add `CACHE_VALKEY_URL`, run a separate
    LRU-capped cache instance, and test that filling the cache evicts old links while the
    queue keeps accepting jobs. Re-run the Stage 1 load test to confirm nothing regressed.
 5. **Terraform, compute:** the 3 VMs plus the data block volume. cloud-init installs

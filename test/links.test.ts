@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createLink, linkExists, linksRoutes } from "../src/modules/links/api.ts";
 import { pool } from "../src/platform/db.ts";
 import { buildServer } from "../src/platform/http.ts";
-import { valkey } from "../src/platform/valkey.ts";
+import { closeValkey } from "../src/platform/valkey.ts";
 import { resetValkeyKeys } from "./helpers.ts";
 
 const app = await buildServer([linksRoutes]);
@@ -15,7 +15,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await app.close();
   await pool.end();
-  await valkey.quit();
+  await closeValkey();
 });
 
 const create = (payload: object) => app.inject({ method: "POST", url: "/api/links", payload });

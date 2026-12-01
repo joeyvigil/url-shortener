@@ -13,7 +13,7 @@ import { config } from "../src/platform/config.ts";
 import { pool } from "../src/platform/db.ts";
 import { drainEvents } from "../src/platform/events.ts";
 import { buildServer } from "../src/platform/http.ts";
-import { valkey } from "../src/platform/valkey.ts";
+import { closeValkey } from "../src/platform/valkey.ts";
 import { resetValkeyKeys } from "./helpers.ts";
 
 const app = await buildServer([linksRoutes, analyticsRoutes]);
@@ -36,7 +36,7 @@ afterAll(async () => {
   await admin.obliterate({ force: true });
   await admin.close();
   await pool.end();
-  await valkey.quit();
+  await closeValkey();
 });
 
 async function clickCount(): Promise<number> {

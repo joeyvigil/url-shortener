@@ -14,7 +14,7 @@
     "check:boundaries": "depcruise src --config .dependency-cruiser.cjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run check:boundaries",
     "migrate": "tsx --env-file-if-exists=.env src/platform/migrate.ts",
-    "db:up": "docker compose up -d --wait postgres valkey",
+    "db:up": "docker compose up -d --wait postgres valkey-queue",
     "loadtest": "docker compose --profile loadtest run --rm k6 run /scripts/redirect.js",
     "loadtest:create": "docker compose --profile loadtest run --rm k6 run /scripts/create.js",
     "stack:loadtest": "RATE_LIMIT_CREATE_PER_MIN=1000000 docker compose up -d --build --wait"

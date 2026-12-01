@@ -157,3 +157,43 @@ code. That's a good trade for a URL shortener, which sees far more redirects tha
 
 With the real limit (30/min), checked through Caddy: requests 1–30 → 201, 31+ → **429** with
 `Retry-After`. Putting a fake IP in `X-Forwarded-For` doesn't get around it.
+
+---
+
+## Run 4: split Valkey: cache vs queue (stage 2, milestone 4)
+**Change:** the single Valkey became two: `valkey-cache` (64 MB, `allkeys-lru`, no
+persistence) for the redirect cache and rate limits, and `valkey-queue` (`noeviction`,
+AOF) for BullMQ. The motivation was *reliability* (see `docs/stage-2-spec.md`), but it
+also changed performance. Cache on, logging off, fresh data, same as run 3.
+
+| Metric | Run 3a / 3b (one Valkey) | **Run 4a / 4b (split)** |
+|---|---|---|
+| Throughput | 1,365 / 1,503 req/s | **1,777 / 1,945 req/s** (≈ +30%) |
+| Latency median | 19.5 / 18.9 ms | 15.2 / 13.7 ms |
+| Latency p95 | 60.8 / 49.6 ms | **44.4 / 41.4 ms** |
+| Latency p99 | 104.6 / 81.6 ms | **67.9 / 63.6 ms** |
+| Valkey CPU at peak | 61% (one process) | cache 7% + queue 57% |
+| Click queue at end | 0 | **69,521 / 85,366** (falling behind) |
+
+**Why it got faster:** Valkey runs commands on **one thread**. Before, every cache GET
+waited in line behind BullMQ's job commands on the same thread. Now cache lookups get
+their own process (and thread) that's almost idle. Separating workloads with different
+needs often helps performance as well as isolation.
+
+**New bottleneck: the click worker.** Web now produces about 1,900 clicks/s and the
+worker falls behind (the backlog drained after the test; 279,322 clicks stored). The
+worker uses only 18% CPU, so the limit is BullMQ's per-job round trips to `valkey-queue`
+(57%), not computation. Options for later: more worker replicas, or fewer Valkey round
+trips per click (e.g. the web role buffering clicks and calling `addBulk`). With logs off
+there's no 302 count to compare against, so "no loss" here is approximate: ≈95% of
+requests were valid codes, which matches the stored count.
+
+### Isolation test: flooding the cache
+1,000,000 entries (~180 MB) were written into the 64 MB `valkey-cache` while real
+traffic ran:
+- Cache memory held at **64.00 MB**: 638,692 least-recently-used keys evicted.
+- 200/200 redirects returned 302 during the flood, and **200/200 clicks were stored**.
+  `valkey-queue` evicted nothing.
+- **The same flood against the old setup** (one Valkey, 64 MB, `noeviction`): 636,014 writes
+  refused, then queueing a click job failed with
+  `OOM command not allowed when used memory > 'maxmemory'`, so that click would be lost.
